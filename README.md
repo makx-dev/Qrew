@@ -407,13 +407,17 @@ Qrew enforces `maxmemory-policy noeviction` on startup through its `ensureRedisN
 ### Run
 
 ```bash
-# Development
+# Development (unified API + UI + worker + scheduler)
+npm run dev
+
+# Or run split processes in separate terminals
 npm run producer:dev   # producer / enqueue side
 npm run worker:dev     # worker
 npm run api:start      # REST API + Bull Board dashboards
 
 # Production-style
 npm run build
+npm start              # unified server (dist/server.js)
 npm run producer:start
 npm run worker:start
 ```

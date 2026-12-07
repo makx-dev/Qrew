@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "worker:dev": "tsx src/worker-runner.ts",
     "producer:dev": "tsx src/producer-runner.ts",
