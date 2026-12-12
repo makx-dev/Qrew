@@ -2,7 +2,7 @@ import { Worker, Job } from 'bullmq';
 import { redisConnection } from './redis-connection';
 import { NotificationPayload, EmailPayload, ImageProcessingPayload, ClickSyncPayload } from './JobTypes';
 import { ThrottledProgress } from './throttled-progress';
-import { PoisonPillError, isPoisonPill } from './errors';
+import { PoisonPillError, isPoisonPill, getErrorMessage } from './errors';
 import { pgPool } from './db';
 
 function isValidEmail(email: string): boolean {
@@ -102,8 +102,8 @@ export const worker = new Worker(
                             );
                             totalClicks += clicks;
                             syncedCodes++;
-                        } catch (dbErr: any) {
-                            console.error(`[CLICK-SYNC ERROR] Failed updating DB for code ${code}:`, dbErr.message);
+                        } catch (dbErr: unknown) {
+                            console.error(`[CLICK-SYNC ERROR] Failed updating DB for code ${code}:`, getErrorMessage(dbErr));
                             // Restore counts in Redis so no clicks are lost
                             await redisConnection.incrby(`clicks:${code}`, clicks);
                             await redisConnection.sadd('dirty:clicks', code);

@@ -3,7 +3,7 @@ import IORedis from 'ioredis';
 
 export interface CachedResponse {
     statusCode: number;
-    body: any;
+    body: unknown;
 }
 
 export interface IdempotencyRecord {
@@ -23,8 +23,10 @@ export class IdempotencyManager {
     /**
      * Computes a deterministic SHA-256 fingerprint for the request payload.
      */
-    public computeHash(body: any): string {
-        const canonical = JSON.stringify(body ?? {}, Object.keys(body ?? {}).sort());
+    public computeHash(body: unknown): string {
+        const normalized = body ?? {};
+        const keys = typeof normalized === 'object' ? Object.keys(normalized).sort() : [];
+        const canonical = JSON.stringify(normalized, keys);
         return crypto.createHash('sha256').update(canonical).digest('hex');
     }
 

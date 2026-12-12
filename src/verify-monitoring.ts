@@ -170,7 +170,7 @@ async function runMonitoringVerification() {
             console.log('  => Broker offline handler successfully verified (status 503).');
         }
 
-    } catch (err: any) {
+    } catch (err: unknown) {
         console.error('Unexpected test error:', err);
         failures++;
     } finally {

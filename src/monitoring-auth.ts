@@ -6,6 +6,13 @@ export interface UserAccount {
     roles?: string[]; // Optional or may be undefined/empty
 }
 
+export interface AuthenticatedRequest extends Request {
+    user?: {
+        username: string;
+        roles: string[];
+    };
+}
+
 /**
  * Registry of permitted accounts. In production, load from environment variables,
  * secret manager, or database.
@@ -125,13 +132,14 @@ export function createAuthGuard(requiredRole: 'user' | 'admin') {
             }
 
             // Attach validated user context for downstream handlers/logging
-            (req as any).user = {
+            (req as AuthenticatedRequest).user = {
                 username,
                 roles: account.roles || [],
             };
 
             return next();
-        } catch (err: any) {
+        } catch (err: unknown) {
+            console.error('[Monitoring Auth] Authorization processing error:', err);
             return res.status(500).json({
                 error: 'Internal Server Error',
                 message: 'Failed to process authorization.',

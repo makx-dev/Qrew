@@ -47,3 +47,10 @@ export function isPoisonPill(job: Job, err?: Error | null): boolean {
     return false;
 }
 
+/**
+ * Extracts a readable message from an unknown thrown value.
+ */
+export function getErrorMessage(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
+}
+

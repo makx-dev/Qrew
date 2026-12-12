@@ -11,7 +11,6 @@ async function runVerification() {
     const queueEvents = new QueueEvents(testQueueName, { connection: redisConnection });
 
     try {
-        // Step 1: Simulate CacheCut writing clicks to Redis
         console.log('[STEP 1] Simulating CacheCut L1 memory flush to Redis...');
         const testCodeA = 'test_short_a';
         const testCodeB = 'test_short_b';
@@ -25,7 +24,6 @@ async function runVerification() {
         console.log(`  -> clicks:${testCodeA} = ${await redisConnection.get(`clicks:${testCodeA}`)}`);
         console.log(`  -> clicks:${testCodeB} = ${await redisConnection.get(`clicks:${testCodeB}`)}`);
 
-        // Step 2: Verify Repeatable Scheduler configuration & log retention bounds
         console.log('[STEP 2] Verifying Repeatable Scheduler contract & retention settings...');
         await setupClickSyncScheduler(queue, 5000);
 
@@ -33,9 +31,8 @@ async function runVerification() {
         if (!found) {
             throw new Error('FAIL: Repeatable click-sync scheduler was not found in queue schedule.');
         }
-        console.log(`  -> Verified job scheduler '${found.name}' registered with every: ${found.every}ms (key: ${(found as any).key})`);
+        console.log(`  -> Verified job scheduler '${found.name}' registered with every: ${found.every}ms (key: ${found.key})`);
 
-        // Step 3: Run isolated worker to consume the click-sync job
         console.log('[STEP 3] Executing consumer logic with atomic GETDEL handoff...');
         let syncedCount = 0;
         const processedRecords: Array<{ code: string; clicks: number }> = [];
@@ -81,7 +78,6 @@ async function runVerification() {
         console.log(`  -> Job ${testJob.id} completed. Total clicks synced: ${syncedCount}`);
         console.log('  -> Processed details:', processedRecords);
 
-        // Step 4: Verify atomic cleanup invariant in Redis
         console.log('[STEP 4] Verifying atomic cleanup invariants in Redis...');
         const remainingDirty = await redisConnection.smembers('dirty:clicks');
         const remainingClicksA = await redisConnection.get(`clicks:${testCodeA}`);
@@ -93,7 +89,6 @@ async function runVerification() {
         console.log('  -> Confirmed: Redis keys cleared atomically (no duplicate replay risk).');
         console.log(`  -> Remaining dirty codes: [${remainingDirty.join(', ')}]`);
 
-        // Step 5: Test Empty Cadence (Zero Traffic)
         console.log('[STEP 5] Testing empty cadence under zero traffic...');
         const emptyJob = await queue.add(
             'click-sync',
@@ -108,7 +103,7 @@ async function runVerification() {
         await queueEvents.close();
         await queue.close();
         console.log('=> ALL INVARIANTS PASSED: CacheCut Click-Sync Consumer is Fully Verified!');
-    } catch (err: any) {
+    } catch (err: unknown) {
         console.error('Verification failed:', err);
     } finally {
         await redisConnection.quit();

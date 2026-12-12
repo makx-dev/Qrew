@@ -2,6 +2,8 @@ import { Queue, Worker, Job } from 'bullmq';
 import { redisConnection } from './redis-connection';
 import { JobPriority, ImageProcessingPayload, EmailPayload, NotificationPayload } from './JobTypes';
 
+type LoadTestJobData = (ImageProcessingPayload | EmailPayload | NotificationPayload) & { seq: number };
+
 interface TrackedRecord {
     id: string,
     name: string,
@@ -31,7 +33,7 @@ async function runPriorityLoadTest() {
     // Prepare bulk payloads
     const bulkJobs: Array<{
         name: string;
-        data: any;
+        data: LoadTestJobData;
         opts: { priority: number; removeOnComplete: boolean; removeOnFail: boolean };
     }> = [];
     let seqCounter = 0;
@@ -70,9 +72,9 @@ async function runPriorityLoadTest() {
 
     //Initialize Worker with concurrency: 1 and ultra-fast simulation
     const processedOrder: TrackedRecord[] = [];
-    const testWorker = new Worker(
+    const testWorker = new Worker<LoadTestJobData>(
         queueName,
-        async (job: Job) => {
+        async (job: Job<LoadTestJobData>) => {
             // Simulated micro-delay for rapid execution across 550 jobs
             await new Promise((r) => setImmediate(r));
             processedOrder.push({

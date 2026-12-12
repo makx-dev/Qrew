@@ -31,7 +31,6 @@ export class DistributedLock {
         const lockKey = `lock:${resource}`;
         const lockToken = randomUUID();
 
-        // SET key token NX PX ttlMs
         const result = await this.client.set(lockKey, lockToken, 'PX', ttlMs, 'NX');
         if (result === 'OK') {
             return lockToken;

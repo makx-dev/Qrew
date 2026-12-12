@@ -3,6 +3,7 @@ import { startServer, queue, queueEvents } from './api-server';
 import { worker, shutdownWorker } from './worker';
 import { setupClickSyncScheduler } from './click-sync-scheduler';
 import { redisConnection } from './redis-connection';
+import { getErrorMessage } from './errors';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -30,8 +31,8 @@ const watchdog = setInterval(async () => {
             console.log('[WATCHDOG] Queue was paused. Auto-resuming for public demo availability...');
             await queue.resume();
         }
-    } catch (err: any) {
-        console.warn('[WATCHDOG] Check failed:', err.message);
+    } catch (err: unknown) {
+        console.warn('[WATCHDOG] Check failed:', getErrorMessage(err));
     }
 }, 60000);
 watchdog.unref();

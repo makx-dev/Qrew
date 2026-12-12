@@ -33,7 +33,7 @@ export async function setupClickSyncScheduler(queue: Queue, intervalMs: number =
 
 export async function getClickSyncScheduler(queue: Queue) {
     const schedulers = await queue.getJobSchedulers();
-    return schedulers.find(s => (s as any).key === CLICK_SYNC_SCHEDULER_ID || (s as any).id === CLICK_SYNC_SCHEDULER_ID);
+    return schedulers.find(s => s.key === CLICK_SYNC_SCHEDULER_ID || s.id === CLICK_SYNC_SCHEDULER_ID);
 }
 
 export async function removeClickSyncScheduler(queue: Queue) {

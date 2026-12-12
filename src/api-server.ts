@@ -4,7 +4,7 @@ import { Server } from 'http';
 import rateLimit from 'express-rate-limit';
 import { redisConnection } from './redis-connection';
 import { IdempotencyManager } from './idempotency';
-import { isPoisonPill } from './errors';
+import { isPoisonPill, getErrorMessage } from './errors';
 import { inspectAndReplayFailedJobs } from './replay-service';
 import { createMultiRoleBullBoards, enforceReadOnlyMethods } from './monitoring-board';
 import { requireUserAuth, requireAdminAuth } from './monitoring-auth';
@@ -47,7 +47,7 @@ export const queueEvents = new QueueEvents('my-queue', {
 const MAX_SSE_CLIENTS = 50;
 const sseClients = new Set<Response>();
 
-export function broadcastSSE(event: string, data: any) {
+export function broadcastSSE(event: string, data: unknown) {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const client of sseClients) {
         try {
@@ -87,7 +87,9 @@ export async function broadcastMetricsSnapshot() {
                 completed: counts.completed || 0,
                 paused: counts.paused || 0,
             });
-        } catch {}
+        } catch (err: unknown) {
+            console.warn('[SSE Metrics] Failed to broadcast metrics snapshot:', getErrorMessage(err));
+        }
     }, 100);
 }
 
@@ -152,10 +154,10 @@ app.get('/health', async (_req: Request, res: Response) => {
             queue: queue.name,
             timestamp: new Date().toISOString(),
         });
-    } catch (err: any) {
+    } catch (err: unknown) {
         return res.status(503).json({
             status: 'unhealthy',
-            error: err.message || 'Cannot communicate with queue broker',
+            error: getErrorMessage(err) || 'Cannot communicate with queue broker',
         });
     }
 });
@@ -168,7 +170,7 @@ export const ALLOWED_JOB_TYPES = ['notification', 'email', 'image-processing', '
 /**
  * Helper to validate job input payloads according to their type
  */
-function validateJobPayload(type: string, data: any): { valid: boolean; error?: string } {
+function validateJobPayload(type: string, data: unknown): { valid: boolean; error?: string } {
     if (!ALLOWED_JOB_TYPES.includes(type)) {
         return {
             valid: false,
@@ -297,14 +299,14 @@ async function handleSubmitJob(req: Request, res: Response) {
 
         res.setHeader('Location', `/api/v1/queues/${queue.name}/jobs/${job.id}`);
         return res.status(202).json(responsePayload);
-    } catch (error: any) {
+    } catch (error: unknown) {
         if (idempotencyKey) {
             await idempotency.release(idempotencyKey);
         }
         return res.status(503).json({
             error: 'Service Unavailable',
             message: 'Failed to enqueue job onto broker.',
-            details: error.message,
+            details: getErrorMessage(error),
         });
     }
 }
@@ -354,8 +356,8 @@ async function handleGetJob(req: Request, res: Response) {
                 finishedOn: job.finishedOn ? new Date(job.finishedOn).toISOString() : null,
             },
         });
-    } catch (error: any) {
-        return res.status(500).json({ error: 'Internal Server Error', details: error.message });
+    } catch (error: unknown) {
+        return res.status(500).json({ error: 'Internal Server Error', details: getErrorMessage(error) });
     }
 }
 
@@ -408,8 +410,8 @@ async function handleListFailedJobs(req: Request, res: Response) {
             },
             data,
         });
-    } catch (error: any) {
-        return res.status(500).json({ error: 'Internal Server Error', details: error.message });
+    } catch (error: unknown) {
+        return res.status(500).json({ error: 'Internal Server Error', details: getErrorMessage(error) });
     }
 }
 
@@ -450,8 +452,8 @@ async function handleRetryJob(req: Request, res: Response) {
             currentState: 'waiting',
             reEnqueuedAt: new Date().toISOString(),
         });
-    } catch (error: any) {
-        return res.status(500).json({ error: 'Internal Server Error', details: error.message });
+    } catch (error: unknown) {
+        return res.status(500).json({ error: 'Internal Server Error', details: getErrorMessage(error) });
     }
 }
 
@@ -472,10 +474,10 @@ async function handleBatchRetry(req: Request, res: Response) {
             status: 'COMPLETED',
             report,
         });
-    } catch (error: any) {
+    } catch (error: unknown) {
         return res.status(500).json({
             error: 'Batch Replay Failed',
-            details: error.message,
+            details: getErrorMessage(error),
         });
     }
 }
@@ -518,11 +520,11 @@ async function handleGetQueueMetrics(_req: Request, res: Response) {
                 paused: counts.paused || 0,
             },
         });
-    } catch (error: any) {
+    } catch (error: unknown) {
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Failed to retrieve queue metrics',
-            details: error.message,
+            details: getErrorMessage(error),
         });
     }
 }
@@ -566,7 +568,9 @@ app.get('/api/v1/stream', async (req: Request, res: Response) => {
                 paused: counts.paused || 0,
             },
         })}\n\n`);
-    } catch {}
+    } catch (err: unknown) {
+        console.warn('[SSE Stream] Failed to send initial metrics snapshot:', getErrorMessage(err));
+    }
 
     req.on('close', () => {
         sseClients.delete(res);
@@ -574,11 +578,11 @@ app.get('/api/v1/stream', async (req: Request, res: Response) => {
 });
 
 // Global unhandled error handler
-app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error('Unhandled API Error:', err);
     res.status(500).json({
         error: 'Internal Server Error',
-        message: err.message || 'An unexpected error occurred.',
+        message: getErrorMessage(err) || 'An unexpected error occurred.',
     });
 });
 

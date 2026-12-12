@@ -1,6 +1,6 @@
 import { Queue, Worker, Job } from 'bullmq';
 import { redisConnection } from './redis-connection';
-import { PoisonPillError, isPoisonPill } from './errors';
+import { PoisonPillError, isPoisonPill, getErrorMessage } from './errors';
 import { inspectAndReplayFailedJobs, trimFailedJobs } from './replay-service';
 import { ensureRedisNoEviction } from './redis-policy';
 
@@ -101,8 +101,8 @@ async function runVerification() {
         const p1 = inspectAndReplayFailedJobs(testQueue, { maxReplays: 3, lockTtlMs: 2000 });
         const p2 = inspectAndReplayFailedJobs(testQueue, { maxReplays: 3, lockTtlMs: 2000 });
         await Promise.all([p1, p2]);
-    } catch (err: any) {
-        console.log(`[Redlock Verified] Lock collision prevented duplicate replay: ${err.message}`);
+    } catch (err: unknown) {
+        console.log(`[Redlock Verified] Lock collision prevented duplicate replay: ${getErrorMessage(err)}`);
     }
 
     // Allow replayed transient job to process
