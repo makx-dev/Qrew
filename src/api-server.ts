@@ -137,9 +137,11 @@ app.use('/user/queues', requireUserAuth, enforceReadOnlyMethods, userRouter);
 // Mount Admin Interactive Dashboard (Strict admin auth + full mutation controls)
 app.use('/admin/queues', requireAdminAuth, adminRouter);
 
-// Mount interactive OpenAPI / Swagger UI documentation
-const openApiDocument = YAML.load(path.resolve(__dirname, '../openapi.yaml')) as swaggerUi.JsonObject;
-app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+// Gate Swagger UI off in production unless explicitly enabled via ENABLE_DOCS=true
+if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_DOCS === 'true') {
+    const openApiDocument = YAML.load(path.resolve(__dirname, '../openapi.yaml')) as swaggerUi.JsonObject;
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+}
 
 /**
  * Root Portfolio Landing Page & Interactive Dispatcher Console
