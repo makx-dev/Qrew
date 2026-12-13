@@ -47,9 +47,13 @@
     "ioredis": "^6.0.0",
     "pg": "^8.23.1",
     "redis": "^6.3.0",
-    "typescript": "^7.0.2"
+    "swagger-ui-express": "^5.0.1",
+    "typescript": "^7.0.2",
+    "yamljs": "^0.3.0"
   },
   "devDependencies": {
+    "@types/swagger-ui-express": "^4.1.8",
+    "@types/yamljs": "^0.2.34",
     "tsx": "^4.23.15"
   }
 }

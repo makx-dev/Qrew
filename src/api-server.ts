@@ -1,7 +1,10 @@
 import express, { Request, Response, NextFunction } from 'express';
+import path from 'path';
 import { Queue, Job, QueueEvents } from 'bullmq';
 import { Server } from 'http';
 import rateLimit from 'express-rate-limit';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yamljs';
 import { redisConnection } from './redis-connection';
 import { IdempotencyManager } from './idempotency';
 import { isPoisonPill, getErrorMessage } from './errors';
@@ -133,6 +136,10 @@ app.use('/user/queues', requireUserAuth, enforceReadOnlyMethods, userRouter);
 
 // Mount Admin Interactive Dashboard (Strict admin auth + full mutation controls)
 app.use('/admin/queues', requireAdminAuth, adminRouter);
+
+// Mount interactive OpenAPI / Swagger UI documentation
+const openApiDocument = YAML.load(path.resolve(__dirname, '../openapi.yaml')) as swaggerUi.JsonObject;
+app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
 /**
  * Root Portfolio Landing Page & Interactive Dispatcher Console

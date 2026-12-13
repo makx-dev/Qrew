@@ -1,0 +1,384 @@
+openapi: 3.0.3
+info:
+  title: Qrew Job Queue API
+  version: 1.0.0
+  description: >
+    Distributed asynchronous background job queue API powered by BullMQ, Redis, and Express.
+    Supports optional SHA-256 Idempotency-Key deduplication, strict ZSET priority scheduling,
+    and deterministic job status polling.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: /api/v1
+    description: Current host (local development or deployed instance)
+  - url: https://qrew.onrender.com/api/v1
+    description: Production (Render)
+
+security: []
+
+tags:
+  - name: Jobs
+    description: Enqueue and poll asynchronous background jobs
+
+paths:
+  /jobs:
+    post:
+      tags: [Jobs]
+      summary: Enqueue a new background job
+      description: >
+        Validates the job payload, optionally enforces SHA-256 idempotency via the
+        `Idempotency-Key` header (60s in-flight lock, 24h cached 202 response),
+        and enqueues the job into BullMQ (`my-queue`).
+        Also exposed at `/api/v1/queues/{queueName}/jobs`.
+      operationId: createJob
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobRequest'
+      responses:
+        '202':
+          description: Job accepted and queued for background processing (or replayed from idempotency cache).
+          headers:
+            Location:
+              description: Resource URL for the queued job.
+              schema:
+                type: string
+                example: /api/v1/queues/my-queue/jobs/42
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobAcceptedResponse'
+        '400':
+          description: Invalid job type, missing fields, or payload schema violation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another request with the same Idempotency-Key is currently in flight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Idempotency-Key was reused with a different request payload (SHA-256 mismatch).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Ingress rate limit exceeded (60 requests/min per IP).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Broker unavailable; job could not be enqueued and any idempotency lock was released.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /jobs/{id}:
+    get:
+      tags: [Jobs]
+      summary: Get the current status, progress, and result of a job
+      description: >
+        Retrieves job state, throttled progress, attempts made, and execution timestamps.
+        Also exposed at `/api/v1/jobs/{id}/status`, `/api/v1/jobs/{id}/progress`, and
+        `/api/v1/queues/{queueName}/jobs/{id}` (plus `/status` and `/progress`).
+      operationId: getJobById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique BullMQ identifier of the queued job.
+          schema:
+            type: string
+            example: '42'
+      responses:
+        '200':
+          description: Current job state and execution metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobStatusResponse'
+        '400':
+          description: Missing or invalid job ID parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Job not found or pruned from BullMQ retention window.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected internal server error while inspecting the job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional client-generated unique key (e.g., UUID v4) to safely retry requests
+        without enqueueing duplicate jobs. Fingerprints the request body with SHA-256,
+        holds a 60-second NX lock while in flight (`409` on concurrent retry, `422` on
+        body mismatch), and caches the `202` response in Redis for 24 hours.
+      schema:
+        type: string
+        example: 550e8400-e29b-41d4-a716-446655440000
+
+  schemas:
+    JobType:
+      type: string
+      enum: [notification, email, image-processing, click-sync]
+      description: Allowed Qrew job types.
+
+    JobPriority:
+      type: integer
+      enum: [1, 2, 3]
+      default: 3
+      description: >
+        Strict numeric priority mapped to BullMQ Redis ZSET scores (lower runs first):
+        1 = CRITICAL (OTP/push), 2 = HIGH (email/click-sync), 3 = MEDIUM (image-processing).
+
+    JobState:
+      type: string
+      enum: [waiting, active, completed, failed, delayed, prioritized, unknown]
+      description: BullMQ job lifecycle state returned by `job.getState()`.
+
+    NotificationPayload:
+      type: object
+      required: [userId, message, channel]
+      properties:
+        userId:
+          type: string
+          example: u_123
+        message:
+          type: string
+          example: Your OTP is 482913
+        channel:
+          type: string
+          enum: [sms, push]
+          example: sms
+
+    EmailPayload:
+      type: object
+      required: [to, subject, body]
+      properties:
+        to:
+          type: string
+          format: email
+          example: ops@company.com
+        subject:
+          type: string
+          example: Daily Digest
+        body:
+          type: string
+          example: Here is your report
+
+    ImageProcessingPayload:
+      type: object
+      required: [imageUrl, dimensions, format]
+      properties:
+        imageUrl:
+          type: string
+          example: https://cdn.example.com/photo.png
+        dimensions:
+          type: object
+          required: [width, height]
+          properties:
+            width:
+              type: integer
+              example: 800
+            height:
+              type: integer
+              example: 600
+        format:
+          type: string
+          enum: [jpg, png, webp]
+          example: webp
+
+    ClickSyncPayload:
+      type: object
+      properties:
+        batchSize:
+          type: integer
+          minimum: 1
+          example: 500
+
+    JobOptions:
+      type: object
+      properties:
+        attempts:
+          type: integer
+          minimum: 1
+          default: 3
+        delayMs:
+          type: integer
+          minimum: 0
+          default: 0
+        backoff:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [fixed, exponential]
+              default: exponential
+            delay:
+              type: integer
+              minimum: 0
+              default: 1000
+
+    CreateJobRequest:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          $ref: '#/components/schemas/JobType'
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/NotificationPayload'
+            - $ref: '#/components/schemas/EmailPayload'
+            - $ref: '#/components/schemas/ImageProcessingPayload'
+            - $ref: '#/components/schemas/ClickSyncPayload'
+        priority:
+          $ref: '#/components/schemas/JobPriority'
+        options:
+          $ref: '#/components/schemas/JobOptions'
+
+    JobLinks:
+      type: object
+      required: [self, status]
+      properties:
+        self:
+          type: string
+          example: /api/v1/queues/my-queue/jobs/42
+        status:
+          type: string
+          example: /api/v1/queues/my-queue/jobs/42/status
+
+    JobAcceptedResponse:
+      type: object
+      required: [jobId, queue, type, status, enqueuedAt, _links]
+      properties:
+        jobId:
+          type: string
+          example: '42'
+        queue:
+          type: string
+          example: my-queue
+        type:
+          $ref: '#/components/schemas/JobType'
+        status:
+          type: string
+          enum: [waiting]
+          example: waiting
+        enqueuedAt:
+          type: string
+          format: date-time
+        _links:
+          $ref: '#/components/schemas/JobLinks'
+
+    JobTimestamps:
+      type: object
+      required: [enqueuedAt, processedOn, finishedOn]
+      properties:
+        enqueuedAt:
+          type: string
+          format: date-time
+        processedOn:
+          type: string
+          format: date-time
+          nullable: true
+        finishedOn:
+          type: string
+          format: date-time
+          nullable: true
+
+    JobStatusResponse:
+      type: object
+      required:
+        - jobId
+        - name
+        - queue
+        - type
+        - state
+        - progress
+        - attemptsMade
+        - data
+        - returnValue
+        - failedReason
+        - stackTrace
+        - timestamps
+      properties:
+        jobId:
+          type: string
+          example: '42'
+        name:
+          type: string
+          example: notification
+        queue:
+          type: string
+          example: my-queue
+        type:
+          type: string
+          example: notification
+        state:
+          $ref: '#/components/schemas/JobState'
+        progress:
+          oneOf:
+            - type: number
+            - type: object
+              additionalProperties: true
+          example: 100
+        attemptsMade:
+          type: integer
+          minimum: 0
+          example: 1
+        data:
+          type: object
+          additionalProperties: true
+        returnValue:
+          type: object
+          nullable: true
+          additionalProperties: true
+        failedReason:
+          type: string
+          nullable: true
+          example: null
+        stackTrace:
+          type: array
+          items:
+            type: string
+        timestamps:
+          $ref: '#/components/schemas/JobTimestamps'
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: 'Invalid notification data: userId, message, and channel ("sms" | "push") are required.'
+        details:
+          type: string
+          example: Connection is closed
